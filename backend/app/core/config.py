@@ -28,6 +28,9 @@ class Settings(BaseSettings):
         "RABIES",
         "DHPP",
     ]
+    # Daycare late pick-up policy: free grace window, then per started hour.
+    DAYCARE_GRACE_MINUTES: int = 15
+    DAYCARE_EXTRA_CHARGE_PER_HOUR_PAISE: int = 5000
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod

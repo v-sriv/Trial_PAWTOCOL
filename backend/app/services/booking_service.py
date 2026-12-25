@@ -23,6 +23,7 @@ from app.schemas.booking import (
 )
 from app.schemas.catalogue import LocationRef
 from app.schemas.common import Page, PaginationParams
+from app.services.invoice_service import ensure_invoice_for_booking
 
 # REQUESTED also reserves a slot; terminal states never block availability.
 ACTIVE_BOOKING_STATUSES = (
@@ -295,6 +296,9 @@ def change_booking_status(
         )
     booking.status = new_status
     session.add(booking)
+    if new_status == BookingStatus.COMPLETED:
+        # Idempotent: one invoice per completed booking (API_CONTRACT.md section 10).
+        ensure_invoice_for_booking(session, booking)
     session.commit()
     session.refresh(booking)
     return to_booking_read(session, booking)
