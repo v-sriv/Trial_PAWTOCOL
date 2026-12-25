@@ -7,4 +7,6 @@ Add new model imports here as the models package grows.
 
 from sqlmodel import SQLModel
 
+import app.models  # noqa: F401  Registers all table models on SQLModel.metadata
+
 __all__ = ["SQLModel"]
