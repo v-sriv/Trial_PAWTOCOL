@@ -42,9 +42,9 @@ class Settings(BaseSettings):
     def enforce_production_safety(self) -> "Settings":
         if self.ENVIRONMENT != "production":
             return self
-        if self.JWT_SECRET_KEY == DEV_JWT_SECRET:
+        if self.JWT_SECRET_KEY == DEV_JWT_SECRET or len(self.JWT_SECRET_KEY) < 32:
             raise ValueError(
-                "JWT_SECRET_KEY must be set to a real secret in production"
+                "JWT_SECRET_KEY must be a real secret of at least 32 characters in production"
             )
         if "*" in self.CORS_ORIGINS:
             raise ValueError("CORS_ORIGINS must list exact origins in production")
