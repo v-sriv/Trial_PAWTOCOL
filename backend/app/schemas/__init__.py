@@ -1,5 +1,25 @@
 """Explicit API request/response DTOs. Table models are never returned directly."""
 
+from app.schemas.billing import (
+    InvoiceDetailRead,
+    InvoiceItemRead,
+    InvoiceRead,
+    PaymentCreate,
+    PaymentRead,
+    PaymentRecordResponse,
+)
+from app.schemas.booking import (
+    AssignStaffRequest,
+    BookingCreate,
+    BookingRead,
+    BookingReschedule,
+    BookingServiceRef,
+    BookingStatusUpdate,
+    BookingVariantRef,
+    CheckOutRequest,
+    PetRef,
+    StaffRef,
+)
 from app.schemas.catalogue import (
     LocationCreate,
     LocationRead,
@@ -21,6 +41,11 @@ from app.schemas.common import (
     Page,
     PaginationParams,
 )
+from app.schemas.dashboard import (
+    DashboardSummary,
+    StaffUtilisationItem,
+    StaffUtilisationResponse,
+)
 from app.schemas.pet import (
     PetCreate,
     PetRead,
@@ -37,9 +62,21 @@ from app.schemas.user import (
 )
 
 __all__ = [
+    "AssignStaffRequest",
+    "BookingCreate",
+    "BookingRead",
+    "BookingReschedule",
+    "BookingServiceRef",
+    "BookingStatusUpdate",
+    "BookingVariantRef",
+    "CheckOutRequest",
+    "DashboardSummary",
     "ErrorBody",
     "ErrorDetail",
     "ErrorResponse",
+    "InvoiceDetailRead",
+    "InvoiceItemRead",
+    "InvoiceRead",
     "LocationCreate",
     "LocationRead",
     "LocationRef",
@@ -47,8 +84,12 @@ __all__ = [
     "LoginRequest",
     "Page",
     "PaginationParams",
+    "PaymentCreate",
+    "PaymentRead",
+    "PaymentRecordResponse",
     "PetCreate",
     "PetRead",
+    "PetRef",
     "PetUpdate",
     "ProfileUpdate",
     "ServiceCreate",
@@ -59,6 +100,9 @@ __all__ = [
     "ServiceVariantUpdate",
     "StaffCreate",
     "StaffProfileRead",
+    "StaffRef",
+    "StaffUtilisationItem",
+    "StaffUtilisationResponse",
     "TokenResponse",
     "UserCreate",
     "UserRead",
