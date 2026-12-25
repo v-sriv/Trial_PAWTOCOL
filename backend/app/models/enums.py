@@ -13,3 +13,9 @@ class VaccinationStatus(str, Enum):
     COMPLETED = "COMPLETED"
     DUE_SOON = "DUE_SOON"
     OVERDUE = "OVERDUE"
+
+
+class ServiceCategory(str, Enum):
+    GROOMING = "GROOMING"
+    DAYCARE = "DAYCARE"
+    WELLNESS = "WELLNESS"
