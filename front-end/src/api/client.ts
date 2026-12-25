@@ -1,13 +1,12 @@
 /**
  * Single typed API client module (per AGENT.md Section 3).
- * Components never scatter raw fetch() calls; everything goes through `api`.
+ * Components never scatter raw fetch() calls; all server communication routes here.
  *
- * STANDALONE MODE: Defaults to `USE_MOCK_API = true` so the frontend does NOT
- * integrate with the backend yet. To connect to FastAPI later, set
- * `VITE_USE_MOCK_API=false` and `VITE_API_BASE_URL` in `front-end/.env`.
+ * Connected to the FastAPI backend by default (`VITE_API_BASE_URL`, defaulting to
+ * `http://localhost:8000`). Set `VITE_USE_MOCK_API=true` only for offline UI previews.
  */
 
-import { httpRequest } from './httpClient'
+import { API_BASE_URL, httpRequest } from './httpClient'
 import { mockAdapter, resetMockState } from './mockAdapter'
 import type {
   AssignStaffRequest,
@@ -54,20 +53,46 @@ import type {
 } from './types'
 
 export const USE_MOCK_API =
-  (import.meta.env.VITE_USE_MOCK_API as string | undefined) !== 'false'
+  (import.meta.env.VITE_USE_MOCK_API as string | undefined) === 'true'
 
-export { resetMockState }
+export { API_BASE_URL, resetMockState }
+
+function normalizeStartBound(value?: string): string | undefined {
+  if (!value) return undefined
+  if (value.includes('T')) return value
+  return new Date(`${value}T00:00:00`).toISOString()
+}
+
+function normalizeEndBound(value?: string): string | undefined {
+  if (!value) return undefined
+  if (value.includes('T')) return value
+  return new Date(`${value}T23:59:59.999`).toISOString()
+}
 
 export const api = {
+  // --- Health ---
+  health(): Promise<{ status: string }> {
+    if (USE_MOCK_API) return Promise.resolve({ status: 'ok' })
+    return httpRequest<{ status: string }>('/health', { auth: false })
+  },
+
   // --- Auth ---
   register(payload: RegisterRequest): Promise<TokenResponse> {
     if (USE_MOCK_API) return mockAdapter.register(payload)
-    return httpRequest<TokenResponse>('/auth/register', { method: 'POST', body: payload, auth: false })
+    return httpRequest<TokenResponse>('/auth/register', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    })
   },
 
   login(payload: LoginRequest): Promise<TokenResponse> {
     if (USE_MOCK_API) return mockAdapter.login(payload)
-    return httpRequest<TokenResponse>('/auth/login', { method: 'POST', body: payload, auth: false })
+    return httpRequest<TokenResponse>('/auth/login', {
+      method: 'POST',
+      body: payload,
+      auth: false,
+    })
   },
 
   getMe(): Promise<UserRead> {
@@ -81,7 +106,11 @@ export const api = {
   },
 
   // --- Pets & Vaccinations ---
-  listPets(params?: { page?: number; page_size?: number; owner_id?: string }): Promise<Page<PetRead>> {
+  listPets(params?: {
+    page?: number
+    page_size?: number
+    owner_id?: string
+  }): Promise<Page<PetRead>> {
     if (USE_MOCK_API) return mockAdapter.listPets(params)
     return httpRequest<Page<PetRead>>('/pets', { query: params })
   },
@@ -101,9 +130,12 @@ export const api = {
     return httpRequest<PetRead>(`/pets/${petId}`, { method: 'PATCH', body: payload })
   },
 
-  listPetVaccinations(petId: string): Promise<VaccinationRead[]> {
+  async listPetVaccinations(petId: string): Promise<VaccinationRead[]> {
     if (USE_MOCK_API) return mockAdapter.listPetVaccinations(petId)
-    return httpRequest<VaccinationRead[]>(`/pets/${petId}/vaccinations`)
+    const page = await httpRequest<Page<VaccinationRead>>(`/pets/${petId}/vaccinations`, {
+      query: { page: 1, page_size: 100 },
+    })
+    return page.items
   },
 
   createPetVaccination(petId: string, payload: VaccinationCreate): Promise<VaccinationRead> {
@@ -122,12 +154,13 @@ export const api = {
   },
 
   // --- Locations, Services, Variants & Staff ---
-  listLocations(includeInactive = false): Promise<LocationRead[]> {
+  async listLocations(includeInactive = false): Promise<LocationRead[]> {
     if (USE_MOCK_API) return mockAdapter.listLocations(includeInactive)
-    return httpRequest<LocationRead[]>('/locations', {
-      query: includeInactive ? { include_inactive: true } : undefined,
+    const page = await httpRequest<Page<LocationRead>>('/locations', {
+      query: { page: 1, page_size: 100 },
       auth: false,
     })
+    return page.items
   },
 
   createLocation(payload: LocationCreate): Promise<LocationRead> {
@@ -143,7 +176,15 @@ export const api = {
   listServices(params?: ListServicesParams): Promise<Page<ServiceRead>> {
     if (USE_MOCK_API) return mockAdapter.listServices(params)
     return httpRequest<Page<ServiceRead>>('/services', {
-      query: params as Record<string, string | number | boolean | undefined>,
+      query: {
+        category: params?.category,
+        location_id: params?.location_id,
+        // Admin views omit is_active to receive both active & inactive services;
+        // public/customer views always receive active services.
+        is_active: params?.include_inactive ? undefined : true,
+        page: params?.page,
+        page_size: params?.page_size,
+      },
     })
   },
 
@@ -189,7 +230,16 @@ export const api = {
   listBookings(params?: ListBookingsParams): Promise<Page<BookingRead>> {
     if (USE_MOCK_API) return mockAdapter.listBookings(params)
     return httpRequest<Page<BookingRead>>('/bookings', {
-      query: params as Record<string, string | number | boolean | undefined>,
+      query: {
+        status: params?.status,
+        category: params?.category,
+        location_id: params?.location_id,
+        staff_id: params?.staff_id,
+        from: normalizeStartBound(params?.from),
+        to: normalizeEndBound(params?.to),
+        page: params?.page,
+        page_size: params?.page_size,
+      },
     })
   },
 
@@ -246,8 +296,15 @@ export const api = {
   // --- Invoices & Payments ---
   listInvoices(params?: ListInvoicesParams): Promise<Page<InvoiceRead>> {
     if (USE_MOCK_API) return mockAdapter.listInvoices(params)
-    return httpRequest<Page<InvoiceRead>>('/invoices', {
-      query: params as Record<string, string | number | boolean | undefined>,
+    return httpRequest<Page<InvoiceDetailRead>>('/invoices', {
+      query: {
+        status: params?.status,
+        overdue: params?.overdue,
+        from: normalizeStartBound(params?.from),
+        to: normalizeEndBound(params?.to),
+        page: params?.page,
+        page_size: params?.page_size,
+      },
     })
   },
 
@@ -256,11 +313,16 @@ export const api = {
     return httpRequest<InvoiceDetailRead>(`/invoices/${invoiceId}`)
   },
 
-  recordPayment(invoiceId: string, payload: PaymentCreate): Promise<PaymentRecordResponse> {
+  recordPayment(
+    invoiceId: string,
+    payload: PaymentCreate,
+    idempotencyKey?: string,
+  ): Promise<PaymentRecordResponse> {
     if (USE_MOCK_API) return mockAdapter.recordPayment(invoiceId, payload)
     return httpRequest<PaymentRecordResponse>(`/invoices/${invoiceId}/payments`, {
       method: 'POST',
       body: payload,
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     })
   },
 
@@ -268,14 +330,24 @@ export const api = {
   getDashboardSummary(params?: DashboardFilterParams): Promise<DashboardSummary> {
     if (USE_MOCK_API) return mockAdapter.getDashboardSummary(params)
     return httpRequest<DashboardSummary>('/dashboard/summary', {
-      query: params as Record<string, string | number | boolean | undefined>,
+      query: {
+        from: normalizeStartBound(params?.from),
+        to: normalizeEndBound(params?.to),
+        category: params?.category,
+        location_id: params?.location_id,
+      },
     })
   },
 
   getStaffUtilisation(params?: DashboardFilterParams): Promise<StaffUtilisationResponse> {
     if (USE_MOCK_API) return mockAdapter.getStaffUtilisation(params)
     return httpRequest<StaffUtilisationResponse>('/dashboard/staff-utilisation', {
-      query: params as Record<string, string | number | boolean | undefined>,
+      query: {
+        from: normalizeStartBound(params?.from),
+        to: normalizeEndBound(params?.to),
+        category: params?.category,
+        location_id: params?.location_id,
+      },
     })
   },
 }

@@ -53,6 +53,7 @@ export function StaffBookingDetailPage() {
     queryKey: ['pet', booking?.pet.id],
     queryFn: () => api.getPet(booking!.pet.id),
     enabled: Boolean(booking?.pet.id),
+    retry: false,
   })
 
   const vaxQuery = useQuery({
@@ -116,7 +117,7 @@ export function StaffBookingDetailPage() {
 
   const pet = petQuery.data
   const vaccinations = vaxQuery.data ?? []
-  const isDaycare = booking.service.category === 'DAYCARE'
+  const isDaycare = booking.booking_type !== 'APPOINTMENT'
 
   return (
     <div>
@@ -333,7 +334,13 @@ export function StaffBookingDetailPage() {
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-[#7D7469]">Pet profile unavailable.</p>
+              <div className="space-y-2 text-xs text-[#615950]">
+                <p className="text-base font-bold text-[#1E1B18]">{booking.pet.name}</p>
+                <p>
+                  Extended medical profile is owner/admin-scoped on the API; vaccination compliance
+                  records remain accessible on the right.
+                </p>
+              </div>
             )}
           </Card>
         </div>

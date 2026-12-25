@@ -3,8 +3,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowRight, Sparkles } from 'lucide-react'
-import { USE_MOCK_API } from '../api/client'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowRight, CheckCircle2, Sparkles, WifiOff } from 'lucide-react'
+import { api, API_BASE_URL, USE_MOCK_API } from '../api/client'
 import { DEMO_ACCOUNTS } from '../api/mockData'
 import { ApiError } from '../api/types'
 import { Alert, Button, Card, FormField, Input } from '../components/ui'
@@ -24,6 +25,13 @@ export function LoginPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const [serverError, setServerError] = useState<string | null>(null)
+
+  const healthQuery = useQuery({
+    queryKey: ['api-health'],
+    queryFn: () => api.health(),
+    enabled: !USE_MOCK_API,
+    retry: false,
+  })
 
   const {
     register,
@@ -57,6 +65,27 @@ export function LoginPage() {
       title="Sign in to PAWTOCOL"
       subtitle="Access your Customer, Staff, or Admin workspace."
     >
+      {!USE_MOCK_API && (
+        <div className="mb-4">
+          {healthQuery.isSuccess ? (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-900">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span>
+                Connected to backend API at <code className="font-mono">{API_BASE_URL}</code>
+              </span>
+            </div>
+          ) : healthQuery.isError ? (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+              <WifiOff className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>
+                Backend API unreachable at <code className="font-mono">{API_BASE_URL}</code>. Start
+                FastAPI to sign in.
+              </span>
+            </div>
+          ) : null}
+        </div>
+      )}
+
       <Card className="p-6">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           {serverError && (

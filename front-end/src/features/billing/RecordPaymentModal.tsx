@@ -66,12 +66,21 @@ export function RecordPaymentModal({
   }, [invoice, reset])
 
   const mutation = useMutation({
-    mutationFn: (values: PaymentFormValues) =>
-      api.recordPayment(invoiceId!, {
-        amount_paise: rupeesToPaise(Number(values.amount_rupees)),
-        method: values.method as PaymentMethod,
-        reference: values.reference || null,
-      }),
+    mutationFn: (values: PaymentFormValues) => {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `pay-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      return api.recordPayment(
+        invoiceId!,
+        {
+          amount_paise: rupeesToPaise(Number(values.amount_rupees)),
+          method: values.method as PaymentMethod,
+          reference: values.reference || null,
+        },
+        idempotencyKey,
+      )
+    },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] })
       queryClient.invalidateQueries({ queryKey: ['invoice', invoiceId] })

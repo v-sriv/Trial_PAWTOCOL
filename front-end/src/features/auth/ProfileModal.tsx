@@ -3,9 +3,9 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation } from '@tanstack/react-query'
-import { api } from '../../api/client'
+import { api, USE_MOCK_API } from '../../api/client'
 import { ApiError } from '../../api/types'
-import { Button, FormField, Input, Modal } from '../../components/ui'
+import { Alert, Button, FormField, Input, Modal } from '../../components/ui'
 import { useToast } from '../../components/ui/ToastProvider'
 import { useAuth } from './AuthContext'
 
@@ -63,7 +63,7 @@ export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => 
       open={open}
       onClose={onClose}
       title="Account Profile"
-      subtitle="Update your name and phone number. Role and email are managed by the system."
+      subtitle="Authenticated session details from /api/v1/auth/me."
     >
       <form onSubmit={handleSubmit((v) => mutation.mutate(v))} className="space-y-4">
         <FormField label="Email">
@@ -75,20 +75,28 @@ export function ProfileModal({ open, onClose }: { open: boolean; onClose: () => 
         </FormField>
 
         <FormField label="Full Name" required error={errors.full_name?.message}>
-          <Input {...register('full_name')} placeholder="Your full name" />
+          <Input {...register('full_name')} disabled={!USE_MOCK_API} placeholder="Your full name" />
         </FormField>
 
         <FormField label="Phone" error={errors.phone?.message}>
-          <Input {...register('phone')} placeholder="+91 98200 00000" />
+          <Input {...register('phone')} disabled={!USE_MOCK_API} placeholder="+91 98200 00000" />
         </FormField>
+
+        {!USE_MOCK_API && (
+          <Alert tone="info">
+            Profile editing is managed by your administrator in this API version.
+          </Alert>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            Close
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
-            Save Changes
-          </Button>
+          {USE_MOCK_API && (
+            <Button type="submit" loading={mutation.isPending}>
+              Save Changes
+            </Button>
+          )}
         </div>
       </form>
     </Modal>

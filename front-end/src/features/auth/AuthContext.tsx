@@ -15,6 +15,7 @@ import { authStore } from '../../lib/authStore'
 interface AuthContextValue {
   user: UserRead | null
   isAuthenticated: boolean
+  isInitializing: boolean
   isLoading: boolean
   login: (payload: LoginRequest) => Promise<UserRead>
   register: (payload: RegisterRequest) => Promise<UserRead>
@@ -40,6 +41,9 @@ export function getHomePathForRole(role: UserRole): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [user, setUser] = useState<UserRead | null>(null)
+  const [isInitializing, setIsInitializing] = useState<boolean>(() =>
+    Boolean(authStore.getToken()),
+  )
   const [isLoading, setIsLoading] = useState(false)
 
   const logout = useCallback(() => {
@@ -55,6 +59,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     return () => authStore.setUnauthorizedHandler(null)
   }, [queryClient])
+
+  // Hydrate authenticated user from GET /api/v1/auth/me when a short-lived token exists
+  useEffect(() => {
+    const token = authStore.getToken()
+    if (!token) {
+      setIsInitializing(false)
+      return
+    }
+    let cancelled = false
+    api
+      .getMe()
+      .then((me) => {
+        if (!cancelled) setUser(me)
+      })
+      .catch(() => {
+        if (!cancelled) {
+          authStore.clear()
+          setUser(null)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsInitializing(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const login = useCallback(
     async (payload: LoginRequest) => {
@@ -103,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       isAuthenticated: Boolean(user),
+      isInitializing,
       isLoading,
       login,
       register,
@@ -110,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       resetDemo,
     }),
-    [user, isLoading, login, register, logout, refreshUser, resetDemo],
+    [user, isInitializing, isLoading, login, register, logout, refreshUser, resetDemo],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

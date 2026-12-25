@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, ShieldCheck } from 'lucide-react'
 import { api } from '../../api/client'
@@ -15,6 +15,7 @@ import {
   Pagination,
 } from '../../components/ui'
 import { VaccinationStatusBadge } from '../../components/ui/StatusBadges'
+import { useAuth } from '../../features/auth/AuthContext'
 import { VaccinationModal } from '../../features/pets/VaccinationModal'
 import { formatDate } from '../../lib/format'
 
@@ -22,6 +23,7 @@ import { formatDate } from '../../lib/format'
  * Shared Due & Overdue Vaccinations compliance view used by both STAFF and ADMIN portals.
  */
 export function DueVaccinationsPage() {
+  const { user } = useAuth()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [page, setPage] = useState(1)
@@ -37,6 +39,20 @@ export function DueVaccinationsPage() {
         page_size: 15,
       }),
   })
+
+  const petsQuery = useQuery({
+    queryKey: ['pets', { lookup: 'vaccinations' }],
+    queryFn: () => api.listPets({ page: 1, page_size: 100 }),
+    enabled: user?.role === 'ADMIN',
+  })
+
+  const petNameById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of petsQuery.data?.items ?? []) {
+      map.set(p.id, p.name)
+    }
+    return map
+  }, [petsQuery.data])
 
   const data = query.data
   const items = data?.items ?? []
@@ -115,7 +131,7 @@ export function DueVaccinationsPage() {
                 {items.map((v) => (
                   <tr key={v.id} className="hover:bg-[#FCFBF9]">
                     <td className="px-5 py-3.5 font-bold text-[#1E1B18]">
-                      {v.pet_name || v.pet_id.slice(0, 8)}
+                      {v.pet_name || petNameById.get(v.pet_id) || `Pet #${v.pet_id.slice(0, 8)}`}
                     </td>
                     <td className="px-5 py-3.5">
                       <span className="font-medium text-[#1E1B18]">{v.vaccination_name}</span>
@@ -161,7 +177,11 @@ export function DueVaccinationsPage() {
           open={Boolean(recordingTarget)}
           onClose={() => setRecordingTarget(null)}
           petId={recordingTarget.pet_id}
-          petName={recordingTarget.pet_name || 'Pet'}
+          petName={
+            recordingTarget.pet_name ||
+            petNameById.get(recordingTarget.pet_id) ||
+            `Pet #${recordingTarget.pet_id.slice(0, 8)}`
+          }
           defaultVaccineName={recordingTarget.vaccination_name}
         />
       )}

@@ -370,7 +370,14 @@ export function LocationFormModal({
 
   const mutation = useMutation({
     mutationFn: (values: LocationFormValues) =>
-      location ? api.updateLocation(location.id, values) : api.createLocation(values),
+      location
+        ? api.updateLocation(location.id, values)
+        : api.createLocation({
+            name: values.name,
+            address: values.address,
+            city: values.city,
+            timezone: values.timezone,
+          }),
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['locations'] })
       toast.success(location ? `${saved.name} updated` : `${saved.name} added`)

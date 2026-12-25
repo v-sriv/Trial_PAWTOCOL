@@ -205,7 +205,7 @@ export function StaffSchedulePage() {
       ) : (
         <div className="space-y-3.5">
           {items.map((b) => {
-            const isDaycare = b.service.category === 'DAYCARE'
+            const isDaycare = b.booking_type !== 'APPOINTMENT'
             return (
               <Card key={b.id} className="p-5">
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
