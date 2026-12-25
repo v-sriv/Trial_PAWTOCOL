@@ -2,7 +2,10 @@
 
 from fastapi import APIRouter
 
-router = APIRouter()
+from app.api.v1.endpoints import auth
 
-# Endpoint routers (auth, pets, services, bookings, daycare, billing) are
-# mounted here as each feature is implemented.
+router = APIRouter()
+router.include_router(auth.router)
+
+# Additional endpoint routers (pets, services, bookings, daycare, billing, dashboard)
+# are mounted here as each feature is implemented.
