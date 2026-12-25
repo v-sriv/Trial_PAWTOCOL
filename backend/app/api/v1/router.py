@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     billing,
     bookings,
     catalogue,
+    dashboard,
     daycare,
     pets,
     staff,
@@ -22,5 +23,4 @@ router.include_router(staff.router)
 router.include_router(bookings.router)
 router.include_router(daycare.router)
 router.include_router(billing.router)
-
-# Additional endpoint routers (dashboard) are mounted here as each feature is implemented.
+router.include_router(dashboard.router)
