@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import VaccinationStatus
 
@@ -73,6 +73,16 @@ class VaccinationCreate(BaseModel):
     administered_on: date | None = None
     next_due_on: date | None = None
     veterinarian_notes: str | None = None
+
+    @model_validator(mode="after")
+    def check_due_after_administered(self) -> "VaccinationCreate":
+        if (
+            self.administered_on is not None
+            and self.next_due_on is not None
+            and self.next_due_on < self.administered_on
+        ):
+            raise ValueError("next_due_on cannot be earlier than administered_on")
+        return self
 
 
 class VaccinationRead(BaseModel):
