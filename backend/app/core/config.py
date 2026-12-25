@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Explicit daycare policy: required vaccination names (uppercase, comma-separated).
+    REQUIRED_DAYCARE_VACCINATIONS: Annotated[list[str], NoDecode] = [
+        "RABIES",
+        "DHPP",
+    ]
+    # Daycare late pick-up policy: free grace window, then per started hour.
+    DAYCARE_GRACE_MINUTES: int = 15
+    DAYCARE_EXTRA_CHARGE_PER_HOUR_PAISE: int = 5000
 
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
@@ -36,6 +44,15 @@ class Settings(BaseSettings):
     def parse_cors_origins(cls, value: Any) -> Any:
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("REQUIRED_DAYCARE_VACCINATIONS", mode="before")
+    @classmethod
+    def parse_required_vaccinations(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [name.strip().upper() for name in value.split(",") if name.strip()]
+        if isinstance(value, list):
+            return [str(name).strip().upper() for name in value if str(name).strip()]
         return value
 
     @model_validator(mode="after")

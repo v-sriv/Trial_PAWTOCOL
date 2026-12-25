@@ -46,6 +46,7 @@ from app.schemas.dashboard import (
     StaffUtilisationItem,
     StaffUtilisationResponse,
 )
+from app.schemas.daycare import DaycareCheckoutResponse
 from app.schemas.pet import (
     PetCreate,
     PetRead,
@@ -71,6 +72,7 @@ __all__ = [
     "BookingVariantRef",
     "CheckOutRequest",
     "DashboardSummary",
+    "DaycareCheckoutResponse",
     "ErrorBody",
     "ErrorDetail",
     "ErrorResponse",
