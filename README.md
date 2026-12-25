@@ -2,6 +2,8 @@
 
 Multi-location pet-care operations platform for grooming, supervised daycare, and wellness services with role-based portals for **Customers**, **Staff**, and **Admins**.
 
+**Live App:** https://trial-pawtocol.onrender.com
+
 ## Stack
 
 - **Front-end (`front-end/`)**: React, Vite, TypeScript, Tailwind CSS, React Router, TanStack Query, React Hook Form + Zod
