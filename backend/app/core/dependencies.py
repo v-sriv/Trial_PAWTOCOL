@@ -43,6 +43,17 @@ def get_current_user(
     return user
 
 
+def get_optional_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> User | None:
+    """Resolve a bearer token when present; anonymous access is allowed otherwise."""
+    if credentials is None:
+        return None
+    return get_current_user(credentials, session, settings)
+
+
 def require_roles(*roles: UserRole) -> Callable[[User], User]:
     """Enforce server-side role authorization (AGENT.md section 6)."""
 
@@ -59,6 +70,7 @@ def require_roles(*roles: UserRole) -> Callable[[User], User]:
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 CustomerUser = Annotated[User, Depends(require_roles(UserRole.CUSTOMER))]
 AdminUser = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
 StaffOrAdmin = Annotated[User, Depends(require_roles(UserRole.STAFF, UserRole.ADMIN))]
