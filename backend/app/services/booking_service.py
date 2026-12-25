@@ -11,7 +11,7 @@ from app.models.booking import Booking
 from app.models.catalogue import Location, Service, ServiceLocation, ServiceVariant
 from app.models.enums import BookingStatus, ServiceCategory, UserRole
 from app.models.pet import Pet
-from app.models.user import User
+from app.models.user import StaffProfile, User
 from app.schemas.booking import (
     BookingCreate,
     BookingRead,
@@ -72,11 +72,15 @@ def _assert_no_conflict(
     session: Session,
     starts_at: datetime,
     ends_at: datetime,
-    pet_id: UUID,
+    *,
+    pet_id: UUID | None = None,
     staff_id: UUID | None = None,
     exclude_booking_id: UUID | None = None,
 ) -> None:
-    conditions = [Booking.pet_id == pet_id, *_overlap_conditions(starts_at, ends_at)]
+    """Check either pet-level or staff-level overlap (or both) on half-open intervals."""
+    conditions = _overlap_conditions(starts_at, ends_at)
+    if pet_id is not None:
+        conditions.append(Booking.pet_id == pet_id)
     if staff_id is not None:
         conditions.append(Booking.staff_id == staff_id)
     if exclude_booking_id is not None:
@@ -135,7 +139,7 @@ def create_booking(payload: BookingCreate, user: User, session: Session) -> Book
         )
     ends_at = payload.starts_at + timedelta(minutes=duration_minutes)
 
-    _assert_no_conflict(session, payload.starts_at, ends_at, pet.id)
+    _assert_no_conflict(session, payload.starts_at, ends_at, pet_id=pet.id)
 
     booking = Booking(
         customer_id=pet.owner_id,
@@ -245,3 +249,177 @@ def get_booking_for_user(session: Session, booking_id: UUID, user: User) -> Book
     if user.role == UserRole.STAFF and booking.staff_id == user.id:
         return booking
     raise AppError(404, "RESOURCE_NOT_FOUND", "Booking not found.")
+
+
+def get_booking_for_staff_or_admin(
+    session: Session, booking_id: UUID, user: User
+) -> Booking:
+    if user.role not in (UserRole.STAFF, UserRole.ADMIN):
+        raise AppError(
+            403, "FORBIDDEN", "You do not have permission to manage bookings."
+        )
+    booking = session.get(Booking, booking_id)
+    if booking is None:
+        raise AppError(404, "RESOURCE_NOT_FOUND", "Booking not found.")
+    if user.role == UserRole.STAFF and booking.staff_id != user.id:
+        raise AppError(404, "RESOURCE_NOT_FOUND", "Booking not found.")
+    return booking
+
+
+# Allowed status transitions (API_CONTRACT.md section 7).
+ALLOWED_TRANSITIONS: dict[BookingStatus, set[BookingStatus]] = {
+    BookingStatus.REQUESTED: {
+        BookingStatus.CONFIRMED,
+        BookingStatus.REJECTED,
+        BookingStatus.CANCELLED,
+    },
+    BookingStatus.CONFIRMED: {
+        BookingStatus.IN_PROGRESS,
+        BookingStatus.CANCELLED,
+        BookingStatus.NO_SHOW,
+    },
+    BookingStatus.IN_PROGRESS: {BookingStatus.COMPLETED},
+}
+
+
+def change_booking_status(
+    session: Session, booking_id: UUID, user: User, new_status: BookingStatus
+) -> BookingRead:
+    """Enforce the transition graph; terminal states cannot be reopened."""
+    booking = get_booking_for_staff_or_admin(session, booking_id, user)
+    if new_status not in ALLOWED_TRANSITIONS.get(booking.status, set()):
+        raise AppError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            f"Cannot change status from {booking.status.value} to {new_status.value}.",
+        )
+    booking.status = new_status
+    session.add(booking)
+    session.commit()
+    session.refresh(booking)
+    return to_booking_read(session, booking)
+
+
+def _recalculate_ends_at(
+    session: Session, booking: Booking, starts_at: datetime
+) -> datetime:
+    service = session.get(Service, booking.service_id)
+    variant = (
+        session.get(ServiceVariant, booking.variant_id)
+        if booking.variant_id is not None
+        else None
+    )
+    duration = service.duration_minutes + (
+        variant.duration_delta_minutes if variant else 0
+    )
+    if duration <= 0:
+        raise AppError(
+            422, "BAD_REQUEST", "The resulting booking duration must be positive."
+        )
+    return starts_at + timedelta(minutes=duration)
+
+
+def reschedule_booking(
+    session: Session, booking_id: UUID, user: User, starts_at: datetime
+) -> BookingRead:
+    """Recalculate end time and recheck conflicts atomically."""
+    booking = get_booking_for_staff_or_admin(session, booking_id, user)
+    if booking.status not in (BookingStatus.REQUESTED, BookingStatus.CONFIRMED):
+        raise AppError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "Only requested or confirmed bookings can be rescheduled.",
+        )
+    ends_at = _recalculate_ends_at(session, booking, starts_at)
+    _assert_no_conflict(
+        session,
+        starts_at,
+        ends_at,
+        pet_id=booking.pet_id,
+        exclude_booking_id=booking.id,
+    )
+    if booking.staff_id is not None:
+        _assert_no_conflict(
+            session,
+            starts_at,
+            ends_at,
+            staff_id=booking.staff_id,
+            exclude_booking_id=booking.id,
+        )
+    booking.starts_at = starts_at
+    booking.ends_at = ends_at
+    session.add(booking)
+    session.commit()
+    session.refresh(booking)
+    return to_booking_read(session, booking)
+
+
+def assign_staff(
+    session: Session, booking_id: UUID, user: User, staff_id: UUID
+) -> BookingRead:
+    """Verify staff role, availability, capability tags, and schedule conflicts."""
+    booking = get_booking_for_staff_or_admin(session, booking_id, user)
+    if booking.status in (
+        BookingStatus.COMPLETED,
+        BookingStatus.CANCELLED,
+        BookingStatus.REJECTED,
+        BookingStatus.NO_SHOW,
+    ):
+        raise AppError(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "Cannot assign staff to a terminal booking.",
+        )
+
+    staff_user = session.get(User, staff_id)
+    profile = (
+        session.exec(
+            select(StaffProfile).where(StaffProfile.user_id == staff_id)
+        ).first()
+        if staff_user is not None
+        else None
+    )
+    if (
+        staff_user is None
+        or staff_user.role != UserRole.STAFF
+        or not staff_user.is_active
+        or profile is None
+    ):
+        raise AppError(
+            422, "BAD_REQUEST", "The selected user is not an active staff member."
+        )
+    if not profile.is_available:
+        raise AppError(
+            422, "BAD_REQUEST", "The selected staff member is not available."
+        )
+
+    service = session.get(Service, booking.service_id)
+    if (
+        profile.service_categories is not None
+        and service.category.value not in profile.service_categories
+    ):
+        raise AppError(
+            422,
+            "BAD_REQUEST",
+            "The selected staff member does not have the required service capability.",
+        )
+
+    _assert_no_conflict(
+        session,
+        booking.starts_at,
+        booking.ends_at,
+        pet_id=booking.pet_id,
+        exclude_booking_id=booking.id,
+    )
+    _assert_no_conflict(
+        session,
+        booking.starts_at,
+        booking.ends_at,
+        staff_id=staff_id,
+        exclude_booking_id=booking.id,
+    )
+    booking.staff_id = staff_id
+    session.add(booking)
+    session.commit()
+    session.refresh(booking)
+    return to_booking_read(session, booking)
