@@ -4,15 +4,16 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, status
 
-from app.core.dependencies import CurrentUser, SessionDep
+from app.core.dependencies import CurrentUser, SessionDep, StaffOrAdmin
 from app.models.enums import InvoiceStatus
-from app.schemas.billing import InvoiceDetailRead
+from app.schemas.billing import InvoiceDetailRead, PaymentCreate, PaymentRecordResponse
 from app.schemas.common import Page, PaginationParams
 from app.services.billing_service import (
     get_invoice_for_user,
     list_invoices,
+    record_payment,
     to_invoice_detail_read,
 )
 
@@ -47,3 +48,18 @@ def read_invoice(
     return to_invoice_detail_read(
         session, get_invoice_for_user(session, invoice_id, user)
     )
+
+
+@router.post(
+    "/{invoice_id}/payments",
+    response_model=PaymentRecordResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_payment(
+    invoice_id: UUID,
+    payload: PaymentCreate,
+    staff: StaffOrAdmin,
+    session: SessionDep,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> PaymentRecordResponse:
+    return record_payment(session, invoice_id, staff, payload, idempotency_key)

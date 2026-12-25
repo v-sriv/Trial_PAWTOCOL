@@ -9,12 +9,18 @@ from sqlmodel import Session, select
 from app.core.errors import AppError
 from app.models.billing import Invoice, InvoiceItem, Payment
 from app.models.booking import Booking
-from app.models.enums import InvoiceStatus, UserRole
+from app.models.enums import InvoiceStatus, PaymentStatus, UserRole
 from app.models.user import User
-from app.schemas.billing import InvoiceDetailRead, InvoiceItemRead, PaymentRead
+from app.schemas.billing import (
+    InvoiceDetailRead,
+    InvoiceItemRead,
+    PaymentCreate,
+    PaymentRead,
+    PaymentRecordResponse,
+)
 from app.schemas.booking import utc_datetime
-from app.schemas.common import Page, PaginationParams
-from app.services.invoice_service import to_invoice_read
+from app.schemas.common import ErrorDetail, Page, PaginationParams
+from app.services.invoice_service import derive_invoice_status, to_invoice_read
 
 
 def to_invoice_detail_read(session: Session, invoice: Invoice) -> InvoiceDetailRead:
@@ -111,4 +117,73 @@ def list_invoices(
     ).all()
     return params.build_page(
         [to_invoice_detail_read(session, invoice) for invoice in invoices], total
+    )
+
+
+def record_payment(
+    session: Session,
+    invoice_id: UUID,
+    user: User,
+    payload: PaymentCreate,
+    idempotency_key: str | None = None,
+) -> PaymentRecordResponse:
+    """Atomically record a payment and derive the invoice balance/status."""
+    if user.role not in (UserRole.STAFF, UserRole.ADMIN):
+        raise AppError(403, "FORBIDDEN", "Only staff or admins can record payments.")
+
+    # Lock the invoice row on Postgres so concurrent payments cannot both pass the check.
+    invoice = session.exec(
+        select(Invoice).where(Invoice.id == invoice_id).with_for_update()
+    ).first()
+    if invoice is None:
+        raise AppError(404, "RESOURCE_NOT_FOUND", "Invoice not found.")
+
+    if idempotency_key is not None:
+        existing = session.exec(
+            select(Payment).where(Payment.idempotency_key == idempotency_key)
+        ).first()
+        if existing is not None:
+            if existing.invoice_id != invoice.id:
+                raise AppError(
+                    409,
+                    "BAD_REQUEST",
+                    "Idempotency-Key was already used for a different invoice.",
+                )
+            return PaymentRecordResponse(
+                invoice=to_invoice_detail_read(session, invoice),
+                payment=PaymentRead.model_validate(existing),
+            )
+
+    outstanding = max(0, invoice.total_paise - invoice.amount_paid_paise)
+    if outstanding == 0:
+        raise AppError(409, "INVOICE_ALREADY_PAID", "Invoice is already paid in full.")
+    if payload.amount_paise > outstanding:
+        raise AppError(
+            422,
+            "PAYMENT_EXCEEDS_BALANCE",
+            "Payment amount exceeds the outstanding invoice balance.",
+            [ErrorDetail(field="amount_paise", issue="payment_exceeds_balance")],
+        )
+
+    payment = Payment(
+        invoice_id=invoice.id,
+        amount_paise=payload.amount_paise,
+        method=payload.method,
+        reference=payload.reference,
+        status=PaymentStatus.RECORDED,
+        recorded_by=user.id,
+        idempotency_key=idempotency_key,
+    )
+    session.add(payment)
+    invoice.amount_paid_paise += payload.amount_paise
+    invoice.status = derive_invoice_status(
+        invoice.total_paise, invoice.amount_paid_paise
+    )
+    session.add(invoice)
+    session.commit()
+    session.refresh(payment)
+    session.refresh(invoice)
+    return PaymentRecordResponse(
+        invoice=to_invoice_detail_read(session, invoice),
+        payment=PaymentRead.model_validate(payment),
     )
